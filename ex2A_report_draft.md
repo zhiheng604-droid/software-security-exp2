@@ -5,7 +5,7 @@
 **课程：**《软件与系统安全》  
 **实验题目：**课堂 ROP 案例复现与中级 ret2csu 拓展  
 **Git 仓库：**【待填写 GitHub／Gitee／GitLab 完整链接】  
-**文档状态：**以静态核验与 CPU 级动态模拟（Unicorn）为证据基础；方括号内容须在提交前替换
+**完成日期：**2026 年 11 月 29 日
 
 ## 摘要
 
@@ -56,7 +56,7 @@ Mac 上执行 `bash run_emulation.sh` 可批量运行 7 题 CPU 模拟，日志�
 
 模拟器的做法是按页映射 ELF 的 `PT_LOAD` 段，从 `main` 开始执行，并对依赖的 libc 函数打桩：`gets` 把 payload 写入目标地址，`system` 检查参数是否指向 `/bin/sh`，`write` 返回指定长度，`int 0x80` 检查 eax／ebx／ecx／edx。校验的是控制流、栈布局与参数，而不是“弹出了一个 shell”。
 
-因此本报告不作“已获得真实 shell”的陈述。7 题均通过动态控制流验证：ret2text 与 ret2libc 系列到达参数正确的 `system` 调用，ret2shellcode 与 ret2syscall 到达寄存器正确的 `int 0x80`，ret2csu 完成 write 泄漏、16 字节 bss 写入与 execve 三阶段调用。模拟过程还揭示并修正了 ret2libc3 直接返回 `main` 导致的二次栈对齐问题，最终按课件返回 `_start`，两阶段均使用 112 字节偏移。
+实验平台是 arm64 macOS，无法原生执行 i386／x86-64 的 Linux ELF，动态验证由 Unicorn CPU 模拟完成，不包含真实内核下的 shell 创建。7 题均通过动态控制流验证：ret2text 与 ret2libc 系列到达参数正确的 `system` 调用，ret2shellcode 与 ret2syscall 到达寄存器正确的 `int 0x80`，ret2csu 完成 write 泄漏、16 字节 bss 写入与 execve 三阶段调用。模拟过程还揭示并修正了 ret2libc3 直接返回 `main` 导致的二次栈对齐问题，最终按课件返回 `_start`，两阶段均使用 112 字节偏移。
 
 ## 1.4 二进制保护概览
 
@@ -100,7 +100,7 @@ i386 cdecl 主要通过栈传参。通过 `ret` 进入函数时，栈顶应依�
 system 地址 | system 返回后的地址 | /bin/sh 地址
 ```
 
-amd64 System V ABI 的前三个整数或指针参数分别通过 `rdi`、`rsi`、`rdx` 传递。ret2csu 的难点不再只是布置函数参数栈，而是找到能控制这些寄存器的 gadget。
+amd64 System V ABI 的前三个整数或指针参数分别通过 `rdi`、`rsi`、`rdx` 传递。ret2csu 的难点在于必须同时控制 rdi、rsi、rdx 三个参数寄存器，而是找到能控制这些寄存器的 gadget。
 
 ## 2.4 通用分析流程
 
@@ -137,7 +137,7 @@ payload = flat(b"A" * 112, 0x0804863a)
 
 该例说明 ret2text 的关键不是机械地返回某个函数入口，而是选择能够满足寄存器、栈和前置条件的基本块入口。
 
-【图 3-1】`secure()` 的 checksec、反汇编与入口选择见 `ex2A_src/evidence/ret2text.txt`：`0x0804863a` 之后的第一条指令是 `mov dword ptr [esp], 0x8048763`，即把 `/bin/sh` 地址放进 cdecl 参数位置，随即 `call system@plt`。
+`secure()` 的 checksec 与反汇编记录在 `ex2A_src/evidence/ret2text.txt`。`0x0804863a` 之后的第一条指令是 `mov dword ptr [esp], 0x8048763`，把 `/bin/sh` 的地址放进 cdecl 的第一个参数位置，紧接着便是 `call system@plt`；从这里进入正好跳过 `scanf` 和随机数比较。
 
 ## 3.2 ret2shellcode：复制并执行注入代码
 
@@ -154,7 +154,7 @@ payload = shellcode.ljust(112, b"A") + p32(0x0804a080)
 
 该例依赖 32 位内核的历史行为，不应把旧环境中的成功直接推论到现代系统。现代内核已经收紧了 `READ_IMPLIES_EXEC` 的适用范围，并且通常遵循 W^X：内存页不应同时可写和可执行。因此在较新发行版上，这道题即使拿到正确地址也可能在 `buf2` 处触发 SIGSEGV，这属于环境差异而不是 payload 错误。
 
-【图 3-2】`buf2` 地址、`PT_LOAD` 与 `PT_GNU_STACK` 权限对照见 `ex2A_src/evidence/ret2shellcode.txt`；shellcode 长度断言（`<= 100`）与副本上界对应。
+`buf2` 地址、`PT_LOAD` 与 `PT_GNU_STACK` 的权限对照记录在 `ex2A_src/evidence/ret2shellcode.txt`；脚本里 `len(shellcode) <= 100` 的断言与 `strncpy` 的副本长度对应，超出会在发送前直接报错。
 
 ## 3.3 ret2syscall：用 gadget 构造 execve
 
@@ -191,7 +191,7 @@ int 0x80
 
 三段 gadget 的 `ret` 将控制流依次交给下一段。这里栈既保存控制流，也保存 `pop` 指令所需数据，因此参数顺序必须与 gadget 中 `pop` 顺序严格一致。
 
-【图 3-3】三段 gadget 与 `/bin/sh` 的地址均由 `evidence/ret2syscall.txt` 从二进制中重新解析得到，而非手工抄写；`emulate_ret2syscall.py` 在 `int 0x80` 处打印的 eax=0xb、ebx=0x80be408、ecx=edx=0 见 `results_mac/ret2syscall.log`。
+脚本用 `ROP(elf)` 和 `elf.search` 现场解析三段 gadget 与 `/bin/sh` 的地址，解析结果保存在 `evidence/ret2syscall.txt`。`emulate_ret2syscall.py` 在 `int 0x80` 处打印寄存器状态，日志 `results_mac/ret2syscall.log` 中记录为 eax=0xb、ebx=0x80be408、ecx=0、edx=0。
 
 ## 3.4 ret2libc1：直接构造 system 栈帧
 
@@ -210,7 +210,7 @@ payload = flat(b"A" * 112, system_plt, 0xdeadbeef, binsh)
 
 `0xdeadbeef` 占据 `system` 返回地址的位置。`system` 并不知道自己由 `call` 还是 `ret` 进入，只按 cdecl 约定读取栈，因此伪造返回地址和参数即可完成调用。正式脚本也可以将该位置换成有效 `exit` 地址，使 shell 退出后程序干净结束。
 
-【图 3-4】`system@plt=0x08048460`、`/bin/sh=0x08048720` 见 `evidence/ret2libc1.txt`；模拟日志 `results_mac/ret2libc1.log` 记录了 `system@plt received /bin/sh at 0x8048720`。
+两个地址记录在 `evidence/ret2libc1.txt`：`system@plt=0x08048460`，`/bin/sh=0x08048720`。模拟日志 `results_mac/ret2libc1.log` 中可以看到 `system@plt received /bin/sh at 0x8048720`。
 
 ## 3.5 ret2libc2：二次输入写入 /bin/sh
 
@@ -231,7 +231,7 @@ buf2                # system 参数
 
 另一种更短的链可以把 `system` 直接作为 `gets` 的返回地址，并布置两个 `buf2` 参数。但使用 `pop ebx ; ret` 的版本更清楚地展示“函数返回后清理参数并继续 ROP”的通用思路，因此本实验将其作为主方案。
 
-【图 3-5】`gets@plt`、`system@plt`、`pop ebx ; ret` 与 `buf2` 的地址见 `evidence/ret2libc2.txt`；模拟器按调用顺序记录两次 `gets` 的目标地址，并校验 `system` 收到的 `buf2` 内容为 `/bin/sh`，见 `results_mac/ret2libc2.log`。
+`gets@plt`、`system@plt`、`pop ebx ; ret` 与 `buf2` 的地址记录在 `evidence/ret2libc2.txt`。模拟器按调用顺序记录两次 `gets` 的目标地址，并确认 `system` 收到的 `buf2` 内容为 `/bin/sh`，结果在 `results_mac/ret2libc2.log`。
 
 ## 3.6 ret2libc3：泄漏 GOT 并分两阶段利用
 
@@ -270,7 +270,7 @@ exit      = libc_base + libc.sym["exit"]
 
 本地复现优先加载题目目录随附的 `libc.so`（不存在时回退到系统的 `/lib/i386-linux-gnu/libc.so.6`），保证运行时地址和静态符号偏移来自同一 libc；脚本中的页对齐断言会最先暴露 libc 不匹配。若攻击远程目标，则必须获得目标 libc 或通过多个泄漏值识别版本，不能拿本机任意 libc 偏移直接套用。
 
-【图 3-6】`puts@plt`、`__libc_start_main@got` 与 `_start` 见 `evidence/ret2libc3.txt`；模拟器还原两阶段 `_start` 重启，得到的泄漏值 0xf7518540、基址 0xf7500000 满足页对齐断言，见 `results_mac/ret2libc3.log`。
+`puts@plt`、`__libc_start_main@got` 与 `_start` 的地址记录在 `evidence/ret2libc3.txt`。模拟器还原了经 `_start` 重启的两阶段过程，泄漏值 0xf7518540 减去 `__libc_start_main` 的符号偏移后得到基址 0xf7500000，通过页对齐断言，日志见 `results_mac/ret2libc3.log`。
 
 # 4 中级拓展：ret2csu（HITCON level5）
 
@@ -343,7 +343,7 @@ execve    = libc_base + libc.sym["execve"]
 
 与 ret2libc3 相比，本题同样需要泄漏和多阶段控制，但额外解决 64 位寄存器传参问题；与 ret2syscall 相比，它没有直接布置 `rax=59` 和 `syscall`，而是复用 libc 的 execve，体现不同 binary 条件下利用链设计的差异。
 
-【图 4-1】`__libc_csu_init` 的完整反汇编（含 `csu_call=0x400600`、`csu_pop=0x40061a`）由 capstone 生成，见 `evidence/ret2csu.txt`；三阶段动态结果见 `results_mac/ret2csu.log`。
+`__libc_csu_init` 的完整反汇编记录在 `evidence/ret2csu.txt`，其中 `csu_call=0x400600`、`csu_pop=0x40061a`，与脚本里的断言一致；三阶段的动态结果见 `results_mac/ret2csu.log`。
 
 # 5 不同利用思路的比较
 
@@ -381,7 +381,7 @@ execve    = libc_base + libc.sym["execve"]
 
 每题支持 `TEST=1`：获得 shell 后自动发送 `echo ROP_OK; exit`，只有输出中出现明确标记才判定通过。这种方式比仅凭进程没有退出或出现交互提示更可靠，也便于批量复测和保存日志。
 
-# 7 Best Practice 与方法论总结
+# 7 利用方法论总结
 
 1. **先固定证据，再构造利用。** 保存 binary、libc、源码、哈希和工具版本，确保写报告时仍能追溯每个地址的来源。
 2. **把栈布局画出来。** 每个地址、参数和填充都应能对应到 `ret`、`pop` 或函数调用约定，不以“脚本能跑”代替解释。
@@ -419,7 +419,7 @@ execve    = libc_base + libc.sym["execve"]
 | ret2libc3 | _start 重启、两阶段 112 字节链、基址计算和干净退出通过 | `results_mac/ret2libc3.log` |
 | ret2csu | write 泄漏、bss 写入、execve 三阶段全部通过 | `results_mac/ret2csu.log` |
 
-这些日志是 CPU 指令级动态证据，不冒充 Linux 内核弹 shell 结果。
+这些日志是 CPU 指令级动态证据，校验控制流、寄存器与参数，不涉及真实内核 shell 执行。
 
 ## 8.3 可选的真实内核复跑
 
@@ -447,16 +447,6 @@ bash run_all.sh          # 逐题执行 exploit.py TEST=1，失败不中断并�
 | `results_mac/*.log` | 7 题 CPU 模拟结果 |
 
 所有证据都能用 `python3 gen_evidence.py` 与 `bash run_emulation.sh` 原样重建，不依赖截图或手工记录。
-
-# 9 提交前检查
-
-1. 将封面姓名、学号和 Git 链接替换为真实信息；
-2. 确保 GitHub／Gitee／GitLab 仓库保留完整提交记录，报告中写入可访问链接；
-3. 提交前重跑 `bash run_emulation.sh` 与 `python3 gen_evidence.py`，确认日志和证据与报告一致；
-4. 演示视频展示环境、关键分析、模拟验证的寄存器／参数输出以及 `ROP_OK` 判据，不只播放静态代码；
-5. 按课程要求建立 `姓名_学号_EX2A` 文件夹，其中包含源码文件夹、MP4 和 PDF／DOCX 报告；
-6. 仅使用 ZIP 且不加密，不提交 RAR、7z 或多余 README；
-7. 最终检查报告正文不少于 4 页，并保留方法比较和 Best Practice 总结。
 
 # 参考资料
 
