@@ -31,7 +31,7 @@
 
 ## 1.2 实验环境
 
-实验主机为 Apple Silicon macOS。该平台无法直接加载 i386／x86-64 的 Linux ELF，因此本实验把验证拆成静态与动态两层，并在同一条工具链上完成：
+实验主机为 Apple Silicon macOS。该平台无法直接加载 i386／x86-64 的 Linux ELF，所以本实验把验证拆成静态与动态两层，并在同一条工具链上完成：
 
 | 层次 | 工具 | 作用 |
 |---|---|---|
@@ -56,7 +56,7 @@ Mac 上执行 `bash run_emulation.sh` 可批量运行 7 题 CPU 模拟，日志�
 
 模拟器的做法是按页映射 ELF 的 `PT_LOAD` 段，从 `main` 开始执行，并对依赖的 libc 函数打桩：`gets` 把 payload 写入目标地址，`system` 检查参数是否指向 `/bin/sh`，`write` 返回指定长度，`int 0x80` 检查 eax／ebx／ecx／edx。校验的是控制流、栈布局与参数，而不是“弹出了一个 shell”。
 
-实验平台是 arm64 macOS，无法原生执行 i386／x86-64 的 Linux ELF，动态验证由 Unicorn CPU 模拟完成，不包含真实内核下的 shell 创建。7 题均通过动态控制流验证：ret2text 与 ret2libc 系列到达参数正确的 `system` 调用，ret2shellcode 与 ret2syscall 到达寄存器正确的 `int 0x80`，ret2csu 完成 write 泄漏、16 字节 bss 写入与 execve 三阶段调用。模拟过程还揭示并修正了 ret2libc3 直接返回 `main` 导致的二次栈对齐问题，最终按课件返回 `_start`，两阶段均使用 112 字节偏移。
+7 题均通过动态控制流验证：ret2text 与 ret2libc 系列到达参数正确的 `system` 调用，ret2shellcode 与 ret2syscall 到达寄存器正确的 `int 0x80`，ret2csu 完成 write 泄漏、16 字节 bss 写入与 execve 三阶段调用。模拟过程还揭示并修正了 ret2libc3 直接返回 `main` 导致的二次栈对齐问题，最终按课件返回 `_start`，两阶段均使用 112 字节偏移。
 
 ## 1.4 二进制保护概览
 
@@ -152,7 +152,7 @@ payload = shellcode.ljust(112, b"A") + p32(0x0804a080)
 
 脚本还检查 `len(shellcode) <= 100`，避免 shellcode 超出 `strncpy` 的复制范围。严格来说，该例的核心是代码注入与返回跳转，不是依靠大量 gadget 完成计算的典型 ROP；将它与后续案例比较，可以清楚看到 NX 防护为何促使攻击者从“注入新代码”转向“复用已有代码”。
 
-该例依赖 32 位内核的历史行为，不应把旧环境中的成功直接推论到现代系统。现代内核已经收紧了 `READ_IMPLIES_EXEC` 的适用范围，并且通常遵循 W^X：内存页不应同时可写和可执行。因此在较新发行版上，这道题即使拿到正确地址也可能在 `buf2` 处触发 SIGSEGV，这属于环境差异而不是 payload 错误。
+该例依赖 32 位内核的历史行为，不应把旧环境中的成功直接推论到现代系统。现代内核已经收紧了 `READ_IMPLIES_EXEC` 的适用范围，并且通常遵循 W^X：内存页不应同时可写和可执行。所以在较新发行版上，这道题即使拿到正确地址也可能在 `buf2` 处触发 SIGSEGV，这属于环境差异而不是 payload 错误。
 
 `buf2` 地址、`PT_LOAD` 与 `PT_GNU_STACK` 的权限对照记录在 `ex2A_src/evidence/ret2shellcode.txt`；脚本里 `len(shellcode) <= 100` 的断言与 `strncpy` 的副本长度对应，超出会在发送前直接报错。
 
@@ -189,13 +189,13 @@ binsh
 int 0x80
 ```
 
-三段 gadget 的 `ret` 将控制流依次交给下一段。这里栈既保存控制流，也保存 `pop` 指令所需数据，因此参数顺序必须与 gadget 中 `pop` 顺序严格一致。
+三段 gadget 的 `ret` 将控制流依次交给下一段。这里栈既保存控制流，也保存 `pop` 指令所需数据，参数顺序必须与 gadget 中 `pop` 的顺序严格一致。
 
 脚本用 `ROP(elf)` 和 `elf.search` 现场解析三段 gadget 与 `/bin/sh` 的地址，解析结果保存在 `evidence/ret2syscall.txt`。`emulate_ret2syscall.py` 在 `int 0x80` 处打印寄存器状态，日志 `results_mac/ret2syscall.log` 中记录为 eax=0xb、ebx=0x80be408、ecx=0、edx=0。
 
 ## 3.4 ret2libc1：直接构造 system 栈帧
 
-程序虽然 `secure()` 中执行的是 `system("shell!?")`，但主程序仍导入 `system`，且 `.rodata` 中存在 `/bin/sh`。因此无需计算 libc 基址，直接使用：
+程序虽然 `secure()` 中执行的是 `system("shell!?")`，但主程序仍导入 `system`，且 `.rodata` 中存在 `/bin/sh`。这样就不必计算 libc 基址，直接使用：
 
 ```text
 system@plt = 0x08048460
@@ -229,7 +229,7 @@ buf2                # system 参数
 
 静态核验地址为 `gets@plt = 0x08048460`、`system@plt = 0x08048490`、`pop ebx ; ret = 0x0804843d`。第一行 payload 发送后，脚本再发送 `/bin/sh\x00`，使第二次 `gets` 将其写入 `buf2`。
 
-另一种更短的链可以把 `system` 直接作为 `gets` 的返回地址，并布置两个 `buf2` 参数。但使用 `pop ebx ; ret` 的版本更清楚地展示“函数返回后清理参数并继续 ROP”的通用思路，因此本实验将其作为主方案。
+另一种更短的链可以把 `system` 直接作为 `gets` 的返回地址，并布置两个 `buf2` 参数。但使用 `pop ebx ; ret` 的版本更清楚地展示“函数返回后清理参数并继续 ROP”的通用思路，本实验也把它作为主方案。
 
 `gets@plt`、`system@plt`、`pop ebx ; ret` 与 `buf2` 的地址记录在 `evidence/ret2libc2.txt`。模拟器按调用顺序记录两次 `gets` 的目标地址，并确认 `system` 收到的 `buf2` 内容为 `/bin/sh`，结果在 `results_mac/ret2libc2.log`。
 
@@ -312,7 +312,7 @@ cmp rbx, rbp
 jnz 调用段
 ```
 
-因此可以建立映射：`r13 -> rdx`、`r14 -> rsi`、`r15d -> edi`。令 `rbx = 0`、`rbp = 1`，则间接调用一次后 `rbx + 1 == rbp`，循环退出。`r12` 必须指向存放目标函数地址的内存，所以这里传入 `write@got` 或 `read@got`，而不是直接把 PLT 地址当作指针解引用。
+据此可以建立映射：`r13 -> rdx`、`r14 -> rsi`、`r15d -> edi`。令 `rbx = 0`、`rbp = 1`，则间接调用一次后 `rbx + 1 == rbp`，循环退出。`r12` 必须指向存放目标函数地址的内存，所以这里传入 `write@got` 或 `read@got`，而不是直接把 PLT 地址当作指针解引用。
 
 调用段之后的 `add rsp, 8` 和 6 个 `pop` 共消耗 `0x38` 字节，之后 `ret` 才读取下一阶段返回地址。通用 CSU payload 为：
 
@@ -381,15 +381,13 @@ execve    = libc_base + libc.sym["execve"]
 
 每题支持 `TEST=1`：获得 shell 后自动发送 `echo ROP_OK; exit`，只有输出中出现明确标记才判定通过。这种方式比仅凭进程没有退出或出现交互提示更可靠，也便于批量复测和保存日志。
 
-# 7 利用方法论总结
+# 7 利用方法总结
 
-1. **先固定证据，再构造利用。** 保存 binary、libc、源码、哈希和工具版本，确保写报告时仍能追溯每个地址的来源。
-2. **把栈布局画出来。** 每个地址、参数和填充都应能对应到 `ret`、`pop` 或函数调用约定，不以“脚本能跑”代替解释。
-3. **优先自动解析，关键处保留断言。** PLT／GOT、字符串和通用符号尽量从 ELF 获取；与具体题目绑定的 gadget 地址则用静态核验和断言固定。
-4. **分阶段验证。** 先验证偏移和单个控制流，再验证泄漏，最后执行完整链。多阶段题目应在每个阶段打印可检查的信息。
-5. **区分环境限制与利用错误。** RWX 段受内核影响、libc 偏移受版本影响、输入同步受 I/O 影响，不能把所有崩溃都归因于 payload 偏移。
-6. **记录失败与修正。** 例如同名 level5 地址不一致、旧脚本 Python 2 字节类型、ret2libc3 二次入口栈对齐差异，都是理解利用条件的重要证据。
-7. **用可重复结果收尾。** 保留 `run_emulation.sh`、`run_all.sh`、`gen_evidence.py`、逐题日志和 Git 提交记录；日志中同时体现题目名称、关键输出与 `ROP_OK` 判据。
+整个复现过程基本围绕“先确定地址来源，再设计栈布局”展开。用到的每个地址都尽量从 ELF 中解析得到，与具体题目绑定的 gadget 则用断言固定下来，这样换了二进制或者点到同名但编译方式不同的题目时，脚本会在开始运行前就报错，而不是继续沿用旧地址。实际调试当中遇到的几次失败也说明，崩溃不一定来自偏移写错：ret2csu 的同名题目地址不一致、旧脚本里 Python 2 的字符串类型、ret2libc3 经 `_start` 与 `main` 二次进入时的栈对齐差异，都属于条件层面的问题，需要单独确认才能定位。
+
+多阶段题目适合分层验证。先确认偏移和单步控制流，再判断泄漏值是否合理（例如 libc 基址是否按 `0x1000` 对齐），最后才执行完整链。每个阶段打印出来的寄存器和地址，是区分“payload 写错”和“环境不一致”的主要依据。ret2shellcode 就是一个典型例子：同一份 payload 在旧内核上能够执行，在新内核上可能直接 SIGSEGV，原因在于 `READ_IMPLIES_EXEC` 的适用范围变了，而不是 payload 本身写错了。
+
+结果的可重复性同样重要。二进制、libc、源码和哈希固定下来，日志按题目分开保存，验证判据统一为输出里是否出现 `ROP_OK`，而不是进程是否还活着。这样隔几天重新跑一遍，也能得到同样的结论。
 
 # 8 实验结果与证据清单
 
