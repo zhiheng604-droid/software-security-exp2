@@ -1,6 +1,3 @@
-Warning: _curses.error: setupterm: could not find terminfo database
-
-Terminal features will not be available.  Consider setting TERM variable to your current terminal name (or xterm).
 [EMULATE] ret2libc3
 ret2libc3: leaked=0xf7518540 base=0xf7500000 system=0xf753ada0; _start restart, two 112-byte stages and clean exit passed
 [PASS] ret2libc3 (CPU emulation; real Linux shell not claimed)

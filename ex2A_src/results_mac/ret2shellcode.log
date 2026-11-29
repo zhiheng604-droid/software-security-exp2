@@ -1,6 +1,3 @@
-Warning: _curses.error: setupterm: could not find terminfo database
-
-Terminal features will not be available.  Consider setting TERM variable to your current terminal name (or xterm).
 [EMULATE] ret2shellcode
 ret2shellcode: shellcode reached int 0x80; eax=11, string=/bin//sh, ecx=edx=0
 [PASS] ret2shellcode (CPU emulation; real Linux shell not claimed)

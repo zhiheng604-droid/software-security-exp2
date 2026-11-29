@@ -1,6 +1,3 @@
-Warning: _curses.error: setupterm: could not find terminfo database
-
-Terminal features will not be available.  Consider setting TERM variable to your current terminal name (or xterm).
 [EMULATE] ret2csu
 ret2csu: 3 rounds passed; write leak, 16-byte bss write, execve(/bin/sh,0,0) verified
 [PASS] ret2csu (CPU emulation; real Linux shell not claimed)
