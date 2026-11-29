@@ -158,8 +158,12 @@ while i < len(lines):
         i += 1
         continue
     if re.match(r"^\d+\. ", line):
-        p = doc.add_paragraph(style="List Number")
-        add_inline(p, re.sub(r"^\d+\. ", "", line))
+        # Literal numbers + hanging indent: Word's "List Number" style keeps
+        # counting across sections, which restarts every list at the wrong value.
+        p = doc.add_paragraph()
+        p.paragraph_format.left_indent = Cm(0.75)
+        p.paragraph_format.first_line_indent = Cm(-0.75)
+        add_inline(p, line)
         i += 1
         continue
     if line.startswith("- "):
