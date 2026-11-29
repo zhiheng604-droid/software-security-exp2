@@ -1,0 +1,47 @@
+## ret2text
+path: classroom/ret2text/ret2text
+arch: i386  bits: 32  endian: little
+
+### checksec
+RELRO:      Partial RELRO
+Stack:      No canary found
+NX:         NX enabled
+PIE:        No PIE (0x8048000)
+Stripped:   No
+Debuginfo:  Yes
+
+### segments
+PT_LOAD    vaddr=0x08048000 memsz=0x0008cc flags=RX
+PT_LOAD    vaddr=0x08049f08 memsz=0x000160 flags=RW
+PT_GNU_STACK vaddr=0x00000000 memsz=0x000000 flags=RW
+
+### entry points
+secure            0x80485fd
+secure + 0x3d     0x804863a  (start of the code that loads /bin/sh)
+
+; secure() head
+  0x80485fd: 55                       push ebp
+  0x80485fe: 89e5                     mov ebp, esp
+  0x8048600: 83ec28                   sub esp, 0x28
+  0x8048603: c7042400000000           mov dword ptr [esp], 0
+  0x804860a: e861feffff               call 0x8048470
+  0x804860f: 890424                   mov dword ptr [esp], eax
+  0x8048612: e899feffff               call 0x80484b0
+  0x8048617: e8c4feffff               call 0x80484e0
+  0x804861c: 8945f4                   mov dword ptr [ebp - 0xc], eax
+  0x804861f: 8d45f0                   lea eax, [ebp - 0x10]
+  0x8048622: 89442404                 mov dword ptr [esp + 4], eax
+  0x8048626: c7042460870408           mov dword ptr [esp], 0x8048760
+  0x804862d: e8befeffff               call 0x80484f0
+  0x8048632: 8b45f0                   mov eax, dword ptr [ebp - 0x10]
+  0x8048635: 3b45f4                   cmp eax, dword ptr [ebp - 0xc]
+  0x8048638: 750c                     jne 0x8048646
+  0x804863a: c7042463870408           mov dword ptr [esp], 0x8048763
+  0x8048641: e84afeffff               call 0x8048490
+  0x8048646: c9                       leave 
+  0x8048647: c3                       ret 
+  0x8048648: 55                       push ebp
+  0x8048649: 89e5                     mov ebp, esp
+  0x804864b: 83e4f0                   and esp, 0xfffffff0
+  0x804864e: 83c480                   add esp, -0x80
+  0x8048651: a160a00408               mov eax, dword ptr [0x804a060]

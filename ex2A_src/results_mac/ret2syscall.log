@@ -1,0 +1,12 @@
+Warning: _curses.error: setupterm: could not find terminfo database
+
+Terminal features will not be available.  Consider setting TERM variable to your current terminal name (or xterm).
+Unicorn reached int 0x80 through the complete ROP chain.
+gets destination: 0xff1fef9c
+eax = 0xb
+ebx = 0x80be408
+ecx = 0x0
+edx = 0x0
+eip = 0x8049421
+memory[ebx] = b'/bin/sh\x00'
+CPU emulation passed; real Linux execve/shell validation is still required.

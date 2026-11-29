@@ -1,0 +1,22 @@
+## ret2shellcode
+path: classroom/ret2shellcode/ret2shellcode
+arch: i386  bits: 32  endian: little
+
+### checksec
+RELRO:      Partial RELRO
+Stack:      No canary found
+NX:         NX enabled on new kernels
+PIE:        No PIE (0x8048000)
+Stack:      Executable
+RWX:        Has RWX segments
+Stripped:   No
+Debuginfo:  Yes
+
+### segments
+PT_LOAD    vaddr=0x08048000 memsz=0x000768 flags=RX
+PT_LOAD    vaddr=0x08049f08 memsz=0x0001dc flags=RW
+PT_GNU_STACK vaddr=0x00000000 memsz=0x000000 flags=RWX
+
+### buf2 and executable-stack flag
+buf2              0x804a080
+PT_GNU_STACK      flags=RWX (X set => READ_IMPLIES_EXEC on old 32-bit kernels)

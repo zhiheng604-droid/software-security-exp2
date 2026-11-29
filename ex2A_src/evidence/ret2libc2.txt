@@ -1,0 +1,22 @@
+## ret2libc2
+path: classroom/ret2libc2/ret2libc2
+arch: i386  bits: 32  endian: little
+
+### checksec
+RELRO:      Partial RELRO
+Stack:      No canary found
+NX:         NX enabled
+PIE:        No PIE (0x8048000)
+Stripped:   No
+Debuginfo:  Yes
+
+### segments
+PT_LOAD    vaddr=0x08048000 memsz=0x0008c4 flags=RX
+PT_LOAD    vaddr=0x08049f08 memsz=0x0001dc flags=RW
+PT_GNU_STACK vaddr=0x00000000 memsz=0x000000 flags=RW
+
+### plt / got / strings
+system@plt        0x8048490
+gets@plt          0x8048460
+pop ebx ; ret     0x804843d
+buf2              0x804a080

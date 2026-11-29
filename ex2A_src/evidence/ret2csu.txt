@@ -1,0 +1,61 @@
+## ret2csu
+path: ret2csu/level5
+arch: amd64  bits: 64  endian: little
+
+### checksec
+RELRO:      Partial RELRO
+Stack:      No canary found
+NX:         NX enabled
+PIE:        No PIE (0x400000)
+Stripped:   No
+
+### segments
+PT_LOAD    vaddr=0x00400000 memsz=0x0007a4 flags=RX
+PT_LOAD    vaddr=0x00600e10 memsz=0x000238 flags=RW
+PT_GNU_STACK vaddr=0x00000000 memsz=0x000000 flags=RW
+
+### __libc_csu_init
+__libc_csu_init   0x4005c0
+csu_call          0x400600
+csu_pop           0x40061a
+main              0x400587
+bss               0x601040
+write@got         0x601018
+read@got          0x601020
+
+; __libc_csu_init
+  0x4005c0: 4157                     push r15
+  0x4005c2: 4156                     push r14
+  0x4005c4: 4189ff                   mov r15d, edi
+  0x4005c7: 4155                     push r13
+  0x4005c9: 4154                     push r12
+  0x4005cb: 4c8d253e082000           lea r12, [rip + 0x20083e]
+  0x4005d2: 55                       push rbp
+  0x4005d3: 488d2d3e082000           lea rbp, [rip + 0x20083e]
+  0x4005da: 53                       push rbx
+  0x4005db: 4989f6                   mov r14, rsi
+  0x4005de: 4989d5                   mov r13, rdx
+  0x4005e1: 4c29e5                   sub rbp, r12
+  0x4005e4: 4883ec08                 sub rsp, 8
+  0x4005e8: 48c1fd03                 sar rbp, 3
+  0x4005ec: e80ffeffff               call 0x400400
+  0x4005f1: 4885ed                   test rbp, rbp
+  0x4005f4: 7420                     je 0x400616
+  0x4005f6: 31db                     xor ebx, ebx
+  0x4005f8: 0f1f840000000000         nop dword ptr [rax + rax]
+  0x400600: 4c89ea                   mov rdx, r13
+  0x400603: 4c89f6                   mov rsi, r14
+  0x400606: 4489ff                   mov edi, r15d
+  0x400609: 41ff14dc                 call qword ptr [r12 + rbx*8]
+  0x40060d: 4883c301                 add rbx, 1
+  0x400611: 4839eb                   cmp rbx, rbp
+  0x400614: 75ea                     jne 0x400600
+  0x400616: 4883c408                 add rsp, 8
+  0x40061a: 5b                       pop rbx
+  0x40061b: 5d                       pop rbp
+  0x40061c: 415c                     pop r12
+  0x40061e: 415d                     pop r13
+  0x400620: 415e                     pop r14
+  0x400622: 415f                     pop r15
+  0x400624: c3                       ret 
+  0x400625: 90                       nop 

@@ -1,0 +1,7 @@
+Warning: _curses.error: setupterm: could not find terminfo database
+
+Terminal features will not be available.  Consider setting TERM variable to your current terminal name (or xterm).
+[EMULATE] ret2libc1
+ret2libc1: system@plt received /bin/sh at 0x8048720
+[PASS] ret2libc1 (CPU emulation; real Linux shell not claimed)
+
