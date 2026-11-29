@@ -1,0 +1,24 @@
+# Python / pwntools
+__pycache__/
+*.py[cod]
+
+# 本地虚拟环境与工具产物
+.venv/
+pdf_images/
+
+# IDA 数据库（体积大，可由二进制重新生成）
+*.idb
+*.i64
+
+# 运行时日志保留，但 Linux 复跑产物不入库
+ex2A_src/results_linux/
+
+# 课程原始讲义
+实验 2 讲解 2026.pdf
+实验 2 讲解 2026.txt
+
+# 上游题目仓库副本（单独 clone 使用，不作为本仓库内容）
+_ctf_challenges/
+
+# macOS
+.DS_Store
