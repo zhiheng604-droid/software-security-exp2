@@ -1,11 +1,11 @@
 # 实验 2A：基于栈溢出的 ROP 利用
 
-**姓名：**【待填写】  
-**学号：**【待填写】  
+**姓名：**张之恒  
+**学号：**202628015059034  
 **课程：**《软件与系统安全》  
 **实验题目：**课堂 ROP 案例复现与中级 ret2csu 拓展  
-**Git 仓库：**【待填写 GitHub／Gitee／GitLab 完整链接】  
-**完成日期：**2026 年 11 月 29 日
+**Git 仓库：**https://github.com/zhiheng604-droid/software-security-exp2  
+**完成日期：**2026 年 12 月 10 日
 
 ## 摘要
 
@@ -48,7 +48,7 @@ python3 exploit.py          # 交互式验证
 python3 exploit.py TEST=1   # 自动发送 echo ROP_OK; exit 并检查输出
 ```
 
-Mac 上执行 `bash run_emulation.sh` 可批量运行 7 题 CPU 模拟，日志写入 `results_mac/`；`bash gen_evidence.py` 重新生成全部静态证据。`setup_ubuntu.sh` 与 `run_all.sh` 供可选的 Linux 复跑使用。
+Mac 上执行 `bash run_emulation.sh` 可批量运行 7 题 CPU 模拟，日志写入 `results_mac/`，也可执行 `DRY_RUN=1 python3 ...` 校验全部 7 个脚本的 ELF 解析与载荷构造；`python3 gen_evidence.py` 用于重新生成全部静态证据。`setup_ubuntu.sh` 与 `run_all.sh` 供 Linux 实机复跑使用，依赖清单见 `requirements.txt`（包含 `pwntools`、`unicorn`、`capstone`）。
 
 ## 1.3 验证方法与边界
 
@@ -74,7 +74,15 @@ Mac 上执行 `bash run_emulation.sh` 可批量运行 7 题 CPU 模拟，日志�
 
 # 2 ROP 原理与通用分析方法
 
-## 2.1 从栈溢出到控制流劫持
+## 2.1 ELF 双视图结构、动态装入与虚拟地址空间
+
+在深入栈溢出与 ROP 构造之前，必须明确 ELF 二进制如何从磁盘格式映射为运行态进程虚拟内存（对应讲义第 4、6、7 页核心概念）：
+
+1. **ELF 链接视图与执行视图**：ELF 文件同时携带面向编译链接的节表（Section Header：`.text` 代码节、`.rodata` 只读数据、`.data`/`.bss` 数据节、`.plt`/`.got.plt` 动态链接表）和面向操作系统装载器的段表（Program Header：`PT_LOAD` 定义以页对齐装入内核的 `RX`/`RW` 内存段；`PT_INTERP` 指明动态链接器如 `/lib64/ld-linux-x86-64.so.2`；`PT_GNU_STACK` 声明栈段是否带 `X` 可执行位；`PT_DYNAMIC` 与 `PT_GNU_RELRO` 指导符号解析和只读重定位）。
+2. **动态装入与延迟绑定（Lazy Binding）**：当内核执行 `execve` 建立内存映射后，控制流先交由动态链接器初始化共享库映射；首次调用外部 `libc` 函数时，PLT 跳板引导 `_dl_runtime_resolve` 解析真实函数地址并回写至 GOT 表（`Partial RELRO` 下 `.got.plt` 保持可写），这正是 `ret2libc3` 泄漏已解析 GOT 条目、`ret2csu` 通过 `call qword ptr [r12 + rbx*8]` 间接解引用 GOT 指针的底层基础。
+3. **进程虚拟地址空间与体系先天弱点**：Linux 进程从低地址到高地址依次排布 `.text/.rodata`、`.data/.bss`、向高地址扩展的 `Heap (brk)`、共享库与匿名页所在的 `mmap` 随机区（受 ASLR 控制），以及向低地址生长的 `Stack` 和高地址内核空间。由于冯·诺伊曼体系结构将指令与数据统一保存在同一虚拟地址空间且按字节编址，一旦栈缓冲区越界覆写返回地址或函数指针，硬件处理器无法仅凭内存字节自身区分“正常返回地址”与“攻击者伪造的地址”，从而催生了围绕 NX、Canary、PIE、ASLR 与 RELRO 的多层次攻防博弈。
+
+## 2.2 从栈溢出到控制流劫持
 
 32 位课堂例题中的 `main` 均包含 100 字节栈缓冲区，并无长度限制地调用 `gets`。编译后的栈帧除缓冲区外还包含对齐空间与保存的 `ebp`。调试可确认缓冲区首地址到保存的 `ebp` 相距 `0x6c` 字节，因此到函数返回地址的总偏移为：
 
@@ -86,13 +94,13 @@ offset = 0x6c + 4 = 112 字节
 
 ret2csu 使用 64 位栈帧，漏洞函数的缓冲区为 128 字节，保存的 `rbp` 为 8 字节，因此返回地址偏移为 `0x80 + 8 = 136` 字节。偏移必须与具体二进制调试结果一致，不能仅由 C 语言数组大小推断。
 
-## 2.2 ROP 的本质
+## 2.3 ROP 的本质
 
 NX 使栈等数据区域不可执行，但并不阻止程序返回至已有代码。ROP 将程序或共享库中以 `ret` 结尾的短指令序列称为 gadget，通过栈上连续布置“gadget 地址—参数—gadget 地址”的形式，使每次 `ret` 都进入下一片段。攻击者由此复用已有指令完成寄存器赋值、内存读写、函数调用或系统调用。
 
 ROP 成立至少需要两个条件：一是漏洞能够控制返回地址和后续栈内容；二是能够确定所需 gadget 或代码在运行时的地址。无 PIE 时主程序地址固定；ASLR 使 libc 等共享库基址随机化，但库内相对偏移不变，因此可以先泄漏一个已解析函数地址，再减去其在对应 libc 中的符号偏移得到基址。
 
-## 2.3 i386 与 amd64 调用约定
+## 2.4 i386 与 amd64 调用约定
 
 i386 cdecl 主要通过栈传参。通过 `ret` 进入函数时，栈顶应依次布置函数返回地址和第一个参数。例如 `system("/bin/sh")` 的布局为：
 
@@ -100,9 +108,9 @@ i386 cdecl 主要通过栈传参。通过 `ret` 进入函数时，栈顶应依�
 system 地址 | system 返回后的地址 | /bin/sh 地址
 ```
 
-amd64 System V ABI 的前三个整数或指针参数分别通过 `rdi`、`rsi`、`rdx` 传递。ret2csu 的难点在于必须同时控制 rdi、rsi、rdx 三个参数寄存器，而是找到能控制这些寄存器的 gadget。
+amd64 System V ABI 的前三个整数或指针参数分别通过 `rdi`、`rsi`、`rdx` 传递。ret2csu 的难点在于必须同时控制 `rdi`、`rsi`、`rdx` 三个参数寄存器，而紧凑型二进制本身往往缺少直接控制 `rdx` 的独立 gadget，因此需要借助 `__libc_csu_init` 中的通用初始化片段完成联动赋值。
 
-## 2.4 通用分析流程
+## 2.5 通用分析流程
 
 本实验采用以下流程：
 
@@ -268,23 +276,28 @@ exit      = libc_base + libc.sym["exit"]
 
 动态模拟证明，若第一阶段直接返回 `main`，第二次进入时的栈对齐会改变，继续套用 112 字节将跳到 `0x41414141`。原仓库旧脚本采用 `main + 104` 的配套组合，本实验则按课件采用 `_start + 112`；两种写法的入口环境不同，不能混搭。旧脚本的 Python 2 字符串写法也已统一迁移至 Python 3。
 
-本地复现优先加载题目目录随附的 `libc.so`（不存在时回退到系统的 `/lib/i386-linux-gnu/libc.so.6`），保证运行时地址和静态符号偏移来自同一 libc；脚本中的页对齐断言会最先暴露 libc 不匹配。若攻击远程目标，则必须获得目标 libc 或通过多个泄漏值识别版本，不能拿本机任意 libc 偏移直接套用。
+本地复现通过 `lab_common.resolve_libc_path()` 优先读取 `LIBC_PATH` 环境变量，未指定时在 Linux 下调用 `ELF(...).libc` 自动匹配系统动态链接器实际装载的运行时 libc（如 `/lib/i386-linux-gnu/libc.so.6`，并兼容 `LD_PRELOAD`），避免误用随题附带的旧版 2.23 `libc.so` 导致基址偏移失配；若指定 `REMOTE=host:port` 远端靶机或处于 macOS 离线分析环境，则回退读取随题附带的 `libc.so`。脚本中的页对齐断言作为最终自检防线，一旦基址低 12 位不为零会立即中断。若攻击远程目标，仍必须确认目标真实 libc 版本或通过多组泄漏地址进行指纹识别，不能盲目套用本机偏移。
 
 `puts@plt`、`__libc_start_main@got` 与 `_start` 的地址记录在 `evidence/ret2libc3.txt`。模拟器还原了经 `_start` 重启的两阶段过程，泄漏值 0xf7518540 减去 `__libc_start_main` 的符号偏移后得到基址 0xf7500000，通过页对齐断言，日志见 `results_mac/ret2libc3.log`。
 
 # 4 中级拓展：ret2csu（HITCON level5）
 
-## 4.1 题目条件与漏洞
+## 4.1 题目条件、保护属性与关键地址核对
 
-level5 是 64 位动态链接程序，开启 NX、关闭 PIE、无 Canary。`vulnerable_function()` 定义 128 字节缓冲区，却调用 `read(0, buf, 512)`，因此返回地址偏移为 136 字节。程序没有 `system` 和 `/bin/sh`，主要可用操作为 `write` 与 `read`。
+`level5` 为 64 位 x86-64 动态链接程序（编译开启 `NX`，未开启 `PIE` 与 `Stack Canary`，处于 `Partial RELRO`）。源码 `vulnerable_function()` 仅在栈上分配 `128` 字节局部缓冲区，却调用 `read(STDIN_FILENO, buf, 512)` 读入最多 `512` 字节，在保存 `rbp`（8 字节）之后直接越界覆写返回地址，总溢出偏移为 `0x80 + 8 = 136` 字节。
 
-本题使用与 CTF-wiki 地址一致的 **HITCON level5**。另一个同名 level5 的 `__libc_csu_init` 位于不同地址，不能混用 EXP。静态断言已核对本题的：
+与基础课堂案例相比，本题的显式约束在于：主程序自身既不包含 `system@plt`，也不存在 `/bin/sh` 字符串；二进制导出的外部交互能力仅限于 `write@plt` 与 `read@plt`。同时在 64 位 System V AMD64 ABI 下，前三个参数分别依赖 `rdi`、`rsi`、`rdx` 传递，而紧凑型小体量可执行文件往往缺失独立修改 `rdx` 的简单 gadget（如 `pop rdx ; ret`）。因此，本题转向复用 GCC 默认链接进 CRT 启动代码的通用函数 `__libc_csu_init`。
 
-```text
-__libc_csu_init = 0x4005c0
-CSU 调用段       = 0x400600
-CSU 弹栈段       = 0x40061a
-```
+基于 `gen_evidence.py` 与 `static_check.py` 对随题二进制 `ret2csu/level5` 的实测解析，锁定全部关键符号如下（注意：网上存在另一版同名 `level5` 二进制，其 `__libc_csu_init` 偏移完全不同，脚本已通过严格断言防止错配）：
+
+| 符号 / 地址项 | 实测地址 | 所在段与作用说明 |
+|---|---|---|
+| `main` | `0x400564`（随 `level5` 符号解析） | 输出 `"Hello, World\n"` 并再次调用 `vulnerable_function()` |
+| `__libc_csu_init` | `0x4005c0` | CRT 初始化通用函数，包含联动寄存器赋值与循环调用片段 |
+| `csu_call`（`__libc_csu_init + 0x40`） | `0x400600` | 将 `r13/r14/r15d` 分别传入 `rdx/rsi/edi` 并执行 `call [r12 + rbx*8]` |
+| `csu_pop`（`__libc_csu_init + 0x5a`） | `0x40061a` | 从栈依次弹出 `rbx`、`rbp`、`r12`、`r13`、`r14`、`r15` 后返回 |
+| `write@got` / `read@got` | 动态由 `elf.got` 解析 | 供 `csu_call` 间接解引用调用并泄露运行态 `libc` 地址 |
+| `.bss` 起始区 | 动态由 `elf.bss()` 解析（`< 4GB`） | 用于阶段二写入 `execve` 运行态指针（8 字节）与 `"/bin/sh\x00"`（8 字节） |
 
 ## 4.2 两段通用 gadget
 
@@ -312,9 +325,13 @@ cmp rbx, rbp
 jnz 调用段
 ```
 
-据此可以建立映射：`r13 -> rdx`、`r14 -> rsi`、`r15d -> edi`。令 `rbx = 0`、`rbp = 1`，则间接调用一次后 `rbx + 1 == rbp`，循环退出。`r12` 必须指向存放目标函数地址的内存，所以这里传入 `write@got` 或 `read@got`，而不是直接把 PLT 地址当作指针解引用。
+据此可以建立精确的寄存器传递映射：`r13 -> rdx`、`r14 -> rsi`、`r15d -> edi`。令 `rbx = 0`、`rbp = 1`，则首次执行 `call qword ptr [r12 + rbx*8]` 即等同于 `call qword ptr [r12]`，随后 `add rbx, 1` 使 `rbx == rbp`，`cmp/jne` 条件不再满足，从而顺序向下脱离循环。
 
-调用段之后的 `add rsp, 8` 和 6 个 `pop` 共消耗 `0x38` 字节，之后 `ret` 才读取下一阶段返回地址。通用 CSU payload 为：
+值得特别留意两条硬件与 ABI 细节：
+1. **间接寻址解引用约束**：`call qword ptr [r12]` 取的是 **`r12` 所指内存里保存的 8 字节函数地址**，而不是直接跳转 `r12` 自身。因此阶段一/二必须传入 `write@got`、`read@got`，阶段三必须先将 `execve` 真实地址写入 `.bss` 后再传入 `r12 = bss`。
+2. **`r15d -> edi` 的 32 位零扩展特性**：指令 `mov edi, r15d` 只保留 `r15` 的低 32 位并将 `rdi` 高 32 位清零。该特性对文件描述符（`0`、`1`）以及非 PIE 主程序的低地址 `.bss` / `.got`（均小于 `0x100000000`）完全成立；但若开启 PIE 使得目标字符串处于 `0x5555...` 高地址空间，`edi` 截断将导致指针无效，必须改用 `pop rdi ; ret` 补全第一参数（实际开发中 Stage 3 也可配合 `pop rdi ; ret` 与 `ret` 保证严格 16 字节栈对齐）。
+
+调用段退出循环后，指令流顺序经过 `add rsp, 8`（8 字节）与 6 次 `pop`（`6 × 8 = 48` 字节），总计消耗 **`0x38`（56）字节** 填充数据，最后由 `0x400624` 的 `ret` 拾取下一返回地址。通用 CSU 栈帧模板如下：
 
 | 栈内容 | 作用 |
 |---|---|
@@ -326,24 +343,38 @@ jnz 调用段
 | 0x38 字节填充 | 被吸收栈与六次弹栈消耗 |
 | main | 返回主函数以便下一阶段 |
 
-## 4.3 三阶段利用
+## 4.3 三阶段利用全过程与同步机制
 
-**阶段一：泄漏 write 地址。** 调用 `write(1, write@got, 8)`，对应参数为 `r15=1`、`r14=write@got`、`r13=8`。读取 8 字节后计算：
+本实验采用确定性的三阶段流水线依次完成信息泄露、载荷写入与系统命令执行，各阶段在栈布局、负载尺寸及输入输出同步上满足严格不变式：
+
+| 阶段 | 目标调用与语义 | 关键寄存器参数（`r12`, `r13(rdx)`, `r14(rsi)`, `r15(edi)`） | 下一跳返回地址 | 关键工程约束 |
+|---|---|---|---|---|
+| 阶段一 | `write(1, write@got, 8)` | `r12=write@got`, `r13=8`, `r14=write@got`, `r15=1` | `main` | 精确读取 `recvn(8)` 并检验 `(write_addr - libc.sym['write']) & 0xfff == 0` |
+| 阶段二 | `read(0, bss, 16)` | `r12=read@got`, `r13=16`, `r14=bss`, `r15=0` | `main` | CSU 链总长 `< 512B` 防吞包；返回 `main` 前向 `.bss` 写入 `execve_addr + "/bin/sh\x00"` |
+| 阶段三 | `call [bss]` 即 `execve(bss+8, 0, 0)` | `r12=bss`, `r13=0`, `r14=0`, `r15=bss+8` | `main` | 复用 libc `execve` 而非 `system`，直接避免旧版本 `system` 内部的 `movaps` 栈对齐异常 |
+
+**关键实现解析：**
+1. **阶段一（泄露运行时 `write`）**：利用已经执行过 `puts("Hello, World")` 或完成绑定的 GOT 表项，通过 `write(1, write@got, 8)` 打印出 8 字节运行时地址，结合 `lab_common.resolve_libc_path()` 自动匹配的运行时 `libc` 算出 `libc_base` 与 `execve_addr`：
 
 ```text
-libc_base = write_addr - libc.sym["write"]
-execve    = libc_base + libc.sym["execve"]
+libc_base   = write_addr - libc.sym["write"]
+execve_addr = libc_base + libc.sym["execve"]
 ```
 
-**阶段二：写入 execve 地址和字符串。** 调用 `read(0, bss, 16)`，随后发送 `p64(execve_addr) + b"/bin/sh\x00"`。此时 `.bss` 起始处保存可调用的 execve 地址，`bss+8` 保存字符串。
+2. **阶段二（安全写入 `.bss` 与消除 `sleep` 竞态）**：调用 `read(0, bss, 16)` 随后发送 `p64(execve_addr) + b"/bin/sh\x00"`。关键难点在于漏洞函数本身是 `read(0, buf, 512)`：若阶段二第一条 CSU 链过短且紧接着连续发送 16 字节数据，内核可能把两者合并进同一次 512 字节 `read()` 而吞掉 `.bss` 数据。脚本一方面断言 `len(payload) < READ_SIZE (512)`，另一方面通过 `wait_banner()` 严格等待下一轮 `main` 输出 `"Hello, World\n"`——收到横幅即可证明上一轮 `read()` 已经返回并完成栈重建，用零延迟的状态机同步彻底取代脆弱的 `time.sleep()`。
+3. **阶段三（执行 `execve`）**：此时 `.bss` 首 8 字节保存 `execve` 真实地址，`bss + 8` 保存 `"/bin/sh\x00"`。构造 `r12=bss`、`r15=bss+8`、`r14=0`、`r13=0` 进入 `csu_call`，执行 `call qword ptr [r12]` 即等价调用 `execve("/bin/sh", NULL, NULL)`。相比调用 `system()`，直接以三参数执行 `execve` 不仅能清晰展现 CSU 对 `rdx`/`rsi`/`rdi` 三参数的完整控制能力，也对栈 16 字节对齐更稳健。
 
-**阶段三：执行 execve。** 将 `r12=bss`，使 `call qword ptr [r12]` 调用刚写入的 execve；将 `rdi=bss+8`，`rsi=0`，`rdx=0`，形成 `execve("/bin/sh", NULL, NULL)`。
+## 4.4 CTF-wiki 中级 ROP 思路横向比较
 
-三个阶段都返回 `main`，利用其 `Hello, World` 输出作为同步标志。关键是第二阶段：漏洞函数的 `read(0, buf, 512)` 可能一次吞掉紧随其后的 16 字节数据，因此每段 CSU payload 都被断言为严格小于 512 字节，保证内核把它交给且只交给一次 `read`；脚本在收到 `Hello, World` 之后才发送下一段 payload 与 `.bss` 数据，用确定性的输入输出顺序替代原先的 `time.sleep()` 等待。
+在 CTF-wiki 中级 ROP 谱系中，除了以 `level5` 为代表的 `ret2csu` 外，常见的替代或同类技术还包括 `SROP (Sigreturn Oriented Programming)` 与 `BROP (Blind ROP)`，三者在利用前提上的取舍对照如下：
 
-与 ret2libc3 相比，本题同样需要泄漏和多阶段控制，但额外解决 64 位寄存器传参问题；与 ret2syscall 相比，它没有直接布置 `rax=59` 和 `syscall`，而是复用 libc 的 execve，体现不同 binary 条件下利用链设计的差异。
+| 技术流派 | 核心原语来源 | 是否依赖源码/本地二进制 | 参数控制能力与主要代价 |
+|---|---|---|---|
+| `ret2csu`（本题采用） | `__libc_csu_init` 通用寄存器弹出与间接调用片段 | 需要（至少可静态检索 GOT 与 CSU） | 稳定同时控制 `rdi/rsi/rdx` 并支持多次跳转；单轮链较长（需约 256+ 字节溢出空间） |
+| `SROP` | 伪造 `sigcontext` 信号帧并触发 `rt_sigreturn` 系统调用（`rax=15`） | 需要能控制 `rax=15` 与 `syscall` | 可一次性重置全部通用寄存器与栈指针；对现代带严格栈/信号校验环境更敏感，需要较大连续栈空间 |
+| `BROP` | 无二进制条件下通过响应侧信道盲测栈偏移、`stop gadget` 与 `csu` | 无需提前下载 ELF（纯远程探测） | 工程试错轮次高，一旦拿到远端镜像通常仍收敛至 `ret2libc` 或 `ret2csu` 进行最终利用 |
 
-`__libc_csu_init` 的完整反汇编记录在 `evidence/ret2csu.txt`，其中 `csu_call=0x400600`、`csu_pop=0x40061a`，与脚本里的断言一致；三阶段的动态结果见 `results_mac/ret2csu.log`。
+`__libc_csu_init` 的完整反汇编记录在 `evidence/ret2csu.txt`，其中 `csu_call=0x400600`、`csu_pop=0x40061a`，与 `ret2csu/exploit.py` 及 `static_check.py` 断言完全一致；三阶段动态控制流与寄存器验证日志见 `results_mac/ret2csu.log`。
 
 # 5 不同利用思路的比较
 
@@ -401,11 +432,11 @@ execve    = libc_base + libc.sym["execve"]
 - HITCON level5 的 CSU 两段地址和指令已核对；
 - 所有脚本均具备 `TEST=1` 自动运行检查接口。
 
-为了让报告中的每个地址都能被复核，`gen_evidence.py` 直接从二进制重新解析保护机制、段权限、PLT／GOT、符号、字符串与 gadget，并用 capstone 生成反汇编，结果写入 `ex2A_src/evidence/`。同时，6 份课堂 EXP 与 ret2csu 脚本都在构造 payload 前加入了地址断言，把“报告里写的地址”和“二进制里实际的地址”绑定在一起：一旦换题、重编译或误用同名题目，脚本会立即失败，而不是产出一条看似成功的错误链。ret2csu 的 `csu_call=0x400600`、`csu_pop=0x40061a` 就是这样被锁定的。
+为了让报告中的每个地址都能被复核，`gen_evidence.py` 直接从二进制重新解析保护机制、段权限、PLT／GOT、符号、字符串与 gadget（并统一清洗 ANSI 终端控制转义符），并用 capstone 生成反汇编写入 `ex2A_src/evidence/`。`ex2A_src/static_check.py` 将这些静态核验打包进 `ex2A_src` 内部（根目录 `static_verify.py` 直接复用它），与 7 份脚本的 `DRY_RUN=1` 校验一起并入 `run_emulation.sh` 自动化流水线，确保代码脱离仓库单独打包后依然可一键自检。
 
-## 8.2 Mac Unicorn 动态模拟结果
+## 8.2 Mac 自动化校验与 Unicorn 动态模拟结果
 
-批量命令 `bash run_emulation.sh` 已完成 7 题复测，所有断言通过。日志位于 `ex2A_src/results_mac/`。复测脚本已改为“失败不中断、逐题留日志、最后汇总”，单题失败不会掩盖其余结果。
+在 macOS 主机执行 `bash run_emulation.sh` 可自动完成**静态断言 (`results_mac/static_check.log`) + 7 题 `DRY_RUN=1` (`results_mac/dry_run.log`) + 7 题 Unicorn CPU 指令模拟 (`results_mac/*.log`)** 全部复测。复测脚本采用“失败不中断、逐题留日志、最后汇总”机制，单题失败不会掩盖其余结果。
 
 | 题目 | CPU 动态模拟结果 | 证据文件 |
 |---|---|---|
@@ -442,7 +473,9 @@ bash run_all.sh          # 逐题执行 exploit.py TEST=1，失败不中断并�
 | `evidence/ret2libc2.txt` | `gets@plt`、`system@plt`、`pop ebx ; ret`、`buf2` |
 | `evidence/ret2libc3.txt` | `puts@plt`、`__libc_start_main@got`、`_start` |
 | `evidence/ret2csu.txt` | CSU 完整反汇编、两段 gadget、bss 与 GOT 地址 |
-| `results_mac/*.log` | 7 题 CPU 模拟结果 |
+| `results_mac/static_check.log` | `static_check.py` 静态 ELF/符号/gadget 全量核验输出 |
+| `results_mac/dry_run.log` | 7 题脚本在 `DRY_RUN=1` 模式下的载荷与 libc 解析自检结果 |
+| `results_mac/*.log` | 7 题 Unicorn CPU 控制流模拟结果 |
 
 所有证据都能用 `python3 gen_evidence.py` 与 `bash run_emulation.sh` 原样重建，不依赖截图或手工记录。
 

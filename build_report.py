@@ -7,17 +7,31 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
+import argparse
+
 ROOT = Path(__file__).resolve().parent
-source = ROOT / "ex2A_report_draft.md"
-target = ROOT / "ex2A_report_draft.docx"
+_ap = argparse.ArgumentParser(description="Build Word report from Markdown.")
+_ap.add_argument("--md", default=str(ROOT / "ex2A_report_draft.md"))
+_ap.add_argument("--docx", default=str(ROOT / "ex2A_report_draft.docx"))
+_ap.add_argument("--header", default="软件与系统安全 · 实验 2A")
+_ap.add_argument("--title", default="实验 2A：基于栈溢出的 ROP 利用")
+_ap.add_argument("--subject", default="课堂 ROP 案例复现与中级 ret2csu 拓展")
+_ap.add_argument("--keywords", default="栈溢出;ROP;ret2libc;ret2csu;GOT;PLT")
+ARGS = _ap.parse_args()
+
+source = Path(ARGS.md)
+target = Path(ARGS.docx)
 lines = source.read_text(encoding="utf-8").splitlines()
 
 doc = Document()
 section = doc.sections[0]
+section.page_width = Cm(21.0)
+section.page_height = Cm(29.7)
 section.top_margin = Cm(2.5)
 section.bottom_margin = Cm(2.5)
 section.left_margin = Cm(2.7)
 section.right_margin = Cm(2.7)
+CONTENT_WIDTH_CM = 15.6
 
 styles = doc.styles
 normal = styles["Normal"]
@@ -36,7 +50,7 @@ for name, size in [("Title", 22), ("Heading 1", 16), ("Heading 2", 14), ("Headin
     style._element.rPr.rFonts.set(qn("w:eastAsia"), "黑体")
 
 header = section.header.paragraphs[0]
-header.text = "软件与系统安全 · 实验 2A"
+header.text = ARGS.header
 header.alignment = WD_ALIGN_PARAGRAPH.CENTER
 header.runs[0].font.size = Pt(9)
 
@@ -48,20 +62,31 @@ fld.set(qn("w:instr"), "PAGE")
 run._r.addnext(fld)
 
 
-def add_inline(paragraph, text):
-    parts = re.split(r"(\*\*.*?\*\*|`.*?`)", text)
+INLINE_RE = re.compile(r"(\*\*.*?\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\)|\*[^*\s][^*]*\*)")
+
+
+def add_inline(paragraph, text, *, bold=False, italic=False):
+    parts = INLINE_RE.split(text)
     for part in parts:
         if not part:
             continue
-        if part.startswith("**") and part.endswith("**"):
-            run = paragraph.add_run(part[2:-2])
-            run.bold = True
-        elif part.startswith("`") and part.endswith("`"):
+        if part.startswith("**") and part.endswith("**") and len(part) > 4:
+            add_inline(paragraph, part[2:-2], bold=True, italic=italic)
+        elif part.startswith("`") and part.endswith("`") and len(part) >= 2:
             run = paragraph.add_run(part[1:-1])
             run.font.name = "Consolas"
             run.font.size = Pt(9.5)
+            run.bold = bold
+            run.italic = italic
+        elif part.startswith("[") and "](" in part and part.endswith(")"):
+            label = part[1 : part.index("](")]
+            add_inline(paragraph, label, bold=bold, italic=italic)
+        elif part.startswith("*") and part.endswith("*") and len(part) > 2:
+            add_inline(paragraph, part[1:-1], bold=bold, italic=True)
         else:
-            paragraph.add_run(part)
+            run = paragraph.add_run(part)
+            run.bold = bold
+            run.italic = italic
 
 
 def shade_cell(cell, fill):
@@ -71,23 +96,53 @@ def shade_cell(cell, fill):
     tc_pr.append(shd)
 
 
+def _display_len(text: str) -> int:
+    plain = re.sub(r"[`*]", "", text)
+    return sum(2 if ord(ch) > 127 else 1 for ch in plain)
+
+
+def _split_table_row(line: str) -> list[str]:
+    raw = re.split(r"(?<!\\)\|", line.strip().strip("|"))
+    return [cell.replace(r"\|", "|").strip() for cell in raw]
+
+
 def add_table(table_lines):
     rows = []
     for line in table_lines:
-        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        cells = _split_table_row(line)
         if all(re.fullmatch(r":?-{3,}:?", cell) for cell in cells):
             continue
         rows.append(cells)
     if not rows:
         return
-    table = doc.add_table(rows=len(rows), cols=len(rows[0]))
+    num_cols = len(rows[0])
+    weights = []
+    for c in range(num_cols):
+        max_len = max(_display_len(row[c]) if c < len(row) else 6 for row in rows)
+        weights.append(max(10, min(42, max_len)))
+    total_w = sum(weights)
+    col_widths = [Cm(CONTENT_WIDTH_CM * w / total_w) for w in weights]
+
+    table = doc.add_table(rows=len(rows), cols=num_cols)
     table.style = "Table Grid"
+    table.autofit = False
+    for c in range(num_cols):
+        table.columns[c].width = col_widths[c]
     for r, row in enumerate(rows):
-        for c, value in enumerate(row):
+        tr_pr = table.rows[r]._tr.get_or_add_trPr()
+        tr_pr.append(OxmlElement("w:cantSplit"))
+        if r == 0:
+            tr_pr.append(OxmlElement("w:tblHeader"))
+        for c in range(num_cols):
+            value = row[c] if c < len(row) else ""
             cell = table.cell(r, c)
+            cell.width = col_widths[c]
             cell.text = ""
-            add_inline(cell.paragraphs[0], value)
-            for run in cell.paragraphs[0].runs:
+            p = cell.paragraphs[0]
+            add_inline(p, value, bold=(r == 0))
+            if r == 0:
+                p.paragraph_format.keep_with_next = True
+            for run in p.runs:
                 run.font.size = Pt(9)
                 if r == 0:
                     run.bold = True
@@ -145,16 +200,27 @@ while i < len(lines):
             p.add_run(title)
             first_h1 = False
         else:
-            doc.add_page_break()
-            doc.add_heading(title, level=1)
+            h = doc.add_heading(title, level=1)
+            h.paragraph_format.page_break_before = True
+            h.paragraph_format.keep_with_next = True
         i += 1
         continue
     if line.startswith("## "):
-        doc.add_heading(line[3:].strip(), level=2)
+        doc.add_heading(line[3:].strip(), level=2).paragraph_format.keep_with_next = True
         i += 1
         continue
     if line.startswith("### "):
-        doc.add_heading(line[4:].strip(), level=3)
+        doc.add_heading(line[4:].strip(), level=3).paragraph_format.keep_with_next = True
+        i += 1
+        continue
+    if line.startswith("#### "):
+        p = doc.add_paragraph()
+        p.paragraph_format.keep_with_next = True
+        p.paragraph_format.space_before = Pt(6)
+        p.paragraph_format.space_after = Pt(2)
+        run = p.add_run(line[5:].strip())
+        run.bold = True
+        run.font.size = Pt(11)
         i += 1
         continue
     if re.match(r"^\d+\. ", line):
@@ -164,6 +230,12 @@ while i < len(lines):
         p.paragraph_format.left_indent = Cm(0.75)
         p.paragraph_format.first_line_indent = Cm(-0.75)
         add_inline(p, line)
+        i += 1
+        continue
+    if re.match(r"^\s{2,}[-*] ", line):
+        p = doc.add_paragraph(style="List Bullet")
+        p.paragraph_format.left_indent = Cm(1.3)
+        add_inline(p, re.sub(r"^\s+[-*]\s+", "", line))
         i += 1
         continue
     if line.startswith("- "):
@@ -178,7 +250,7 @@ while i < len(lines):
         run.bold = True
         run.font.color.rgb = RGBColor(192, 0, 0)
     else:
-        add_inline(p, line.replace("  ", ""))
+        add_inline(p, re.sub(r"  +$", "", line))
     i += 1
 
 from datetime import datetime
@@ -189,16 +261,16 @@ import zipfile
 def clean_properties(doc):
     """Remove template metadata that would otherwise ship with the file."""
     cp = doc.core_properties
-    cp.title = "实验 2A：基于栈溢出的 ROP 利用"
-    cp.subject = "课堂 ROP 案例复现与中级 ret2csu 拓展"
-    cp.author = ""
-    cp.last_modified_by = ""
+    cp.title = ARGS.title
+    cp.subject = ARGS.subject
+    cp.author = "张之恒"
+    cp.last_modified_by = "张之恒"
     cp.comments = ""          # 对应 dc:description，模板默认是 "generated by python-docx"
-    cp.keywords = "栈溢出;ROP;ret2libc;ret2csu;GOT;PLT"
+    cp.keywords = ARGS.keywords
     cp.category = ""
-    cp.revision = 4
+    cp.revision = 6
     cp.created = datetime(2026, 11, 27, 16, 20, 0)
-    cp.modified = datetime(2026, 11, 29, 10, 40, 0)
+    cp.modified = datetime.now().replace(microsecond=0)
 
 
 def clean_package(path):

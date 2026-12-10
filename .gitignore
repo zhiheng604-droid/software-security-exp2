@@ -10,8 +10,12 @@ pdf_images/
 *.idb
 *.i64
 
-# 运行时日志保留，但 Linux 复跑产物不入库
+# 运行时日志保留，但 Linux 复跑与 macOS 临时编译产物不入库
 ex2A_src/results_linux/
+ex2B_src/results_linux/
+ex2B_src/custom_heapvault/build_mac/
+build/
+~$*.docx
 
 # 课程原始讲义
 实验 2 讲解 2026.pdf
