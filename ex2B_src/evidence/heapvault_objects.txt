@@ -1,0 +1,207 @@
+=== Compiled Object: heapvault.o ===
+/Users/zhangzhiheng/Desktop/软件安全作业 2/ex2B_src/custom_heapvault/build_mac/heapvault.o: Mach-O 64-bit object x86_64
+Symbols (nm):
+  U ___stack_chk_fail
+                   U ___stack_chk_guard
+                   U ___stdinp
+                   U ___stdoutp
+                   U __exit
+                   U _fflush
+                   U _free
+                   U _fwrite
+                   U _malloc
+                   U _printf
+                   U _putchar
+                   U _puts
+                   U _read
+                   U _setvbuf
+                   U _strtol
+  0000000000000000 T _print_menu
+  0000000000000080 T _create_entry
+  00000000000001e0 t _read_long
+  00000000000002d0 t _read_payload
+  0000000000000330 T _update_entry
+  0000000000000400 T _archive_entry
+  00000000000004e0 T _inspect_archive
+  0000000000000550 T _check_audit_gate
+  0000000000000590 T _main
+  0000000000000b00 S _g_audit_gate
+  0000000000000b10 b _g_slots
+  0000000000000c30 b _g_archived_preview
+
+Disassembly excerpt (update_entry / archive_entry):
+_update_entry:
+0000000000000330	pushq	%rbp
+0000000000000331	movq	%rsp, %rbp
+0000000000000334	subq	$0x10, %rsp
+0000000000000338	leaq	0x430(%rip), %rdi               ## literal pool for: "Slot index: "
+000000000000033f	callq	_read_long
+0000000000000344	movq	%rax, -0x8(%rbp)
+0000000000000348	cmpq	$0x0, -0x8(%rbp)
+000000000000034d	jl	0x36b
+000000000000034f	cmpq	$0xc, -0x8(%rbp)
+0000000000000354	jge	0x36b
+0000000000000356	leaq	_g_slots(%rip), %rax
+000000000000035d	imulq	$0x18, -0x8(%rbp), %rcx
+0000000000000362	addq	%rcx, %rax
+0000000000000365	cmpl	$0x0, 0xc(%rax)
+0000000000000369	jne	0x379
+000000000000036b	leaq	0x40a(%rip), %rdi               ## literal pool for: "Invalid slot."
+0000000000000372	callq	_puts
+0000000000000377	jmp	0x3ed
+0000000000000379	leaq	0x40a(%rip), %rdi               ## literal pool for: "Write length: "
+0000000000000380	callq	_read_long
+0000000000000385	movq	%rax, -0x10(%rbp)
+0000000000000389	cmpq	$0x0, -0x10(%rbp)
+000000000000038e	jle	0x39a
+0000000000000390	cmpq	$0x600, -0x10(%rbp)             ## imm = 0x600
+0000000000000398	jle	0x3a8
+000000000000039a	leaq	0x3f8(%rip), %rdi               ## literal pool for: "Out-of-range length."
+00000000000003a1	callq	_puts
+00000000000003a6	jmp	0x3ed
+00000000000003a8	leaq	0x3ff(%rip), %rdi               ## literal pool for: "Updated content: "
+00000000000003af	movb	$0x0, %al
+00000000000003b1	callq	_printf
+00000000000003b6	movq	___stdoutp(%rip), %rax
+00000000000003bd	movq	_print_menu(%rax), %rdi
+00000000000003c0	callq	_fflush
+00000000000003c5	leaq	_g_slots(%rip), %rax
+00000000000003cc	imulq	$0x18, -0x8(%rbp), %rcx
+00000000000003d1	addq	%rcx, %rax
+00000000000003d4	movq	0x10(%rax), %rdi
+00000000000003d8	movq	-0x10(%rbp), %rsi
+00000000000003dc	callq	_read_payload
+00000000000003e1	leaq	0x3d8(%rip), %rdi               ## literal pool for: "Updated."
+00000000000003e8	callq	_puts
+00000000000003ed	addq	$0x10, %rsp
+00000000000003f1	popq	%rbp
+00000000000003f2	retq
+00000000000003f3	nopw	%cs:_print_menu(%rax,%rax)
+_archive_entry:
+0000000000000400	pushq	%rbp
+0000000000000401	movq	%rsp, %rbp
+0000000000000404	subq	$0x10, %rsp
+0000000000000408	leaq	0x360(%rip), %rdi               ## literal pool for: "Slot index: "
+000000000000040f	callq	_read_long
+0000000000000414	movq	%rax, -0x8(%rbp)
+0000000000000418	cmpq	$0x0, -0x8(%rbp)
+000000000000041d	jl	0x43b
+000000000000041f	cmpq	$0xc, -0x8(%rbp)
+0000000000000424	jge	0x43b
+0000000000000426	leaq	_g_slots(%rip), %rax
+000000000000042d	imulq	$0x18, -0x8(%rbp), %rcx
+0000000000000432	addq	%rcx, %rax
+0000000000000435	cmpl	$0x0, 0xc(%rax)
+0000000000000439	jne	0x44c
+000000000000043b	leaq	0x33a(%rip), %rdi               ## literal pool for: "Invalid slot."
+0000000000000442	callq	_puts
+0000000000000447	jmp	0x4cd
+000000000000044c	leaq	_g_slots(%rip), %rax
+0000000000000453	imulq	$0x18, -0x8(%rbp), %rcx
+0000000000000458	addq	%rcx, %rax
+000000000000045b	movq	0x10(%rax), %rax
+
+=== Compiled Object: heapvault_fixed.o ===
+/Users/zhangzhiheng/Desktop/软件安全作业 2/ex2B_src/custom_heapvault/build_mac/heapvault_fixed.o: Mach-O 64-bit object x86_64
+Symbols (nm):
+  U ___bzero
+                   U ___memcpy_chk
+                   U ___stack_chk_fail
+                   U ___stack_chk_guard
+                   U ___stdinp
+                   U ___stdoutp
+                   U __exit
+                   U _calloc
+                   U _fflush
+                   U _free
+                   U _fwrite
+                   U _printf
+                   U _putchar
+                   U _puts
+                   U _read
+                   U _setvbuf
+                   U _strtol
+  0000000000000000 T _print_menu
+  0000000000000080 T _create_entry
+  00000000000002d0 t _read_long
+  0000000000000390 T _update_entry
+  0000000000000450 T _archive_entry
+  0000000000000530 T _inspect_archive
+  00000000000005a0 T _check_audit_gate
+  00000000000005d0 T _main
+  0000000000000c20 S _g_audit_gate
+  0000000000000c30 b _g_slots
+  0000000000000d50 b _g_archived_copy
+  0000000000000d90 b _g_has_archive
+
+Disassembly excerpt (update_entry / archive_entry):
+_update_entry:
+0000000000000390	pushq	%rbp
+0000000000000391	movq	%rsp, %rbp
+0000000000000394	pushq	%r15
+0000000000000396	pushq	%r14
+0000000000000398	pushq	%r12
+000000000000039a	pushq	%rbx
+000000000000039b	leaq	0x4fb(%rip), %rdi               ## literal pool for: "Slot index: "
+00000000000003a2	callq	_read_long
+00000000000003a7	leaq	0x4fc(%rip), %rbx               ## literal pool for: "Invalid slot."
+00000000000003ae	cmpq	$0xb, %rax
+00000000000003b2	ja	0x43b
+00000000000003b8	leaq	_print_menu(%rax,%rax,2), %rax
+00000000000003bc	leaq	_g_slots(%rip), %rcx
+00000000000003c3	cmpl	$0x0, 0xc(%rcx,%rax,8)
+00000000000003c8	je	0x43b
+00000000000003ca	leaq	_print_menu(%rcx,%rax,8), %r15
+00000000000003ce	cmpq	$0x0, 0x10(%r15)
+00000000000003d3	je	0x43b
+00000000000003d5	leaq	0x4dc(%rip), %rdi               ## literal pool for: "Write length: "
+00000000000003dc	callq	_read_long
+00000000000003e1	leaq	0x4df(%rip), %rbx               ## literal pool for: "Rejected: length exceeds allocated slot capacity."
+00000000000003e8	testq	%rax, %rax
+00000000000003eb	jle	0x43b
+00000000000003ed	movq	%rax, %r14
+00000000000003f0	cmpq	_print_menu(%r15), %rax
+00000000000003f3	ja	0x43b
+00000000000003f5	leaq	0x4fd(%rip), %rdi               ## literal pool for: "Updated content: "
+00000000000003fc	xorl	%r12d, %r12d
+00000000000003ff	xorl	%eax, %eax
+0000000000000401	callq	_printf
+0000000000000406	movq	___stdoutp(%rip), %rax
+000000000000040d	movq	_print_menu(%rax), %rdi
+0000000000000410	callq	_fflush
+0000000000000415	movq	0x10(%r15), %r15
+0000000000000419	leaq	0x4eb(%rip), %rbx               ## literal pool for: "Updated."
+0000000000000420	movq	%r14, %rdx
+0000000000000423	subq	%r12, %rdx
+0000000000000426	jbe	0x43b
+0000000000000428	leaq	_print_menu(%r15,%r12), %rsi
+000000000000042c	xorl	%edi, %edi
+000000000000042e	callq	_read
+0000000000000433	addq	%rax, %r12
+0000000000000436	testq	%rax, %rax
+0000000000000439	jg	0x420
+000000000000043b	movq	%rbx, %rdi
+000000000000043e	popq	%rbx
+000000000000043f	popq	%r12
+0000000000000441	popq	%r14
+0000000000000443	popq	%r15
+0000000000000445	popq	%rbp
+0000000000000446	jmp	_puts
+000000000000044b	nopl	(%rax,%rax)
+_archive_entry:
+0000000000000450	pushq	%rbp
+0000000000000451	movq	%rsp, %rbp
+0000000000000454	pushq	%r15
+0000000000000456	pushq	%r14
+0000000000000458	pushq	%rbx
+0000000000000459	pushq	%rax
+000000000000045a	leaq	0x43c(%rip), %rdi               ## literal pool for: "Slot index: "
+0000000000000461	callq	_read_long
+0000000000000466	leaq	0x43d(%rip), %rdi               ## literal pool for: "Invalid slot."
+000000000000046d	cmpq	$0xb, %rax
+0000000000000471	ja	0x515
+0000000000000477	leaq	_print_menu(%rax,%rax,2), %rax
+000000000000047b	leaq	_g_slots(%rip), %rcx
+0000000000000482	cmpl	$0x0, 0xc(%rcx,%rax,8)
+0000000000000487	je	0x515
+000000000000048d	leaq	_print_menu(%rcx,%rax,8), %r15

@@ -1,0 +1,12 @@
+[PASS] magicheap Unicorn ELF trace: slot0=0x603010, magic=0, outputs=['SuccessFul', 'So sad !', 'EXIT:exit']
+[PASS] Unsorted Bin model (glibc 2.23): bk unlink writes arena ptr 0x7ffff7dd1b78 (> 4869)
+[PASS] Unsorted Bin hardening (glibc 2.29+): glibc 2.29 abort: corrupted unsorted chunks (bck->fd=0x0 != victim=0x603030)
+[PASS] Large Bin model (smaller second): glibc 2.35: smaller chunk (0x430 < 0x440) links behind P1; bk_nextsize ring updates fwd->bk_nextsize->fd_nextsize = P2 | P1={'addr': '0x555555559290', 'size': '0x440', 'fd': '0x555555559b10', 'bk_nextsize': '0x555555559b10'}
+[PASS] Large Bin model (larger second):  glibc 2.35: larger chunk (0x450 > 0x440) enforces bk->fd == fwd and bk_nextsize->fd_nextsize == fwd before ring update | P2={'addr': '0x555555559b10', 'size': '0x450', 'fd': '0x0', 'bk': '0x0'}
+[PASS] Double-Free model (glibc 2.23 vs 2.31): glibc 2.23 fastbin bypassed by interleaved free A->B->A (head==0x603090) | glibc 2.31 tcache caught interleaved double free via per-thread key match (double free or corruption (tcache 2))
+[PASS] heapvault ASan Flaw-1 detection: AddressSanitizer caught heap-buffer-overflow on oversize update
+[PASS] heapvault ASan Flaw-2 detection: AddressSanitizer caught heap-use-after-free on inspect_archive
+[PASS] heapvault_fixed (host): rejected oversize write, blocked duplicate free, clean archive & gate=0x0
+[PASS] heapvault_fixed (ASan): rejected oversize write, blocked duplicate free, clean archive & gate=0x0
+
+All Experiment 2B ptmalloc2, ELF emulation, ASan defect/patch checks passed.
