@@ -255,14 +255,18 @@ def run_ret2shellcode():
         value = emu.cstring(ebx)
         assert (eax, ecx, edx) == (11, 0, 0), (eax, ecx, edx)
         assert value == b"/bin//sh\x00", value
-        emu.result.update(eax=eax, ebx=ebx, ecx=ecx, edx=edx, string=value)
+        eip = emu.uc.reg_read(UC_X86_REG_EIP)
+        emu.result.update(eip=eip, eax=eax, ebx=ebx, ecx=ecx, edx=edx, string=value)
         emu.uc.emu_stop()
 
     emu.plt_handler("strncpy", strncpy)
     emu.interrupt_handler = interrupt
     emu.run()
-    assert emu.result["eip"] if "eip" in emu.result else True
-    print("ret2shellcode: shellcode reached int 0x80; eax=11, string=/bin//sh, ecx=edx=0")
+    assert buf2 <= emu.result.get("eip", 0) < buf2 + 100, f"eip outside buf2: {emu.result.get('eip')}"
+    assert emu.result.get("eax") == 11, f"unexpected eax: {emu.result.get('eax')}"
+    assert emu.result.get("ecx") == 0 and emu.result.get("edx") == 0
+    assert emu.result.get("string") == b"/bin//sh\x00"
+    print("ret2shellcode: shellcode reached int 0x80 inside buf2; eax=11, string=/bin//sh, ecx=edx=0")
     return emu.result
 
 

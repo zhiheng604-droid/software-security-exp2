@@ -1,4 +1,4 @@
 [EMULATE] ret2shellcode
-ret2shellcode: shellcode reached int 0x80; eax=11, string=/bin//sh, ecx=edx=0
+ret2shellcode: shellcode reached int 0x80 inside buf2; eax=11, string=/bin//sh, ecx=edx=0
 [PASS] ret2shellcode (CPU emulation; real Linux shell not claimed)
 

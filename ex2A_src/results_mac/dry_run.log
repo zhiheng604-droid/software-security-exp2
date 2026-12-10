@@ -1,0 +1,9 @@
+[DRY_RUN] ret2text: OK (payload_len=116, target=0x804863a)
+[DRY_RUN] ret2shellcode: OK (buf2=0x804a080; native shellcode asm requires i386 binutils)
+[*] Loaded 85 cached gadgets for '/Users/zhangzhiheng/Desktop/软件安全作业 2/ex2A_src/classroom/ret2syscall/rop'
+[DRY_RUN] ret2syscall: OK (payload_len=140)
+[DRY_RUN] ret2libc1: OK (payload_len=124)
+[*] Loaded 9 cached gadgets for '/Users/zhangzhiheng/Desktop/软件安全作业 2/ex2A_src/classroom/ret2libc2/ret2libc2'
+[DRY_RUN] ret2libc2: OK (payload_len=136)
+[DRY_RUN] ret2libc3: OK (libc=/Users/zhangzhiheng/Desktop/软件安全作业 2/ex2A_src/classroom/ret2libc3/libc.so, puts_plt=0x8048460, libc_start_main_got=0x804a024, start=0x80484d0, payload1_len=128, system_off=0x3ada0, binsh_off=0x15b82b)
+[DRY_RUN] ret2csu: OK (libc=/Users/zhangzhiheng/Desktop/软件安全作业 2/ex2A_src/ret2csu/libc.so.6, write_got=0x601018, read_got=0x601020, bss=0x601040, csu_call=0x400600, csu_pop=0x40061a, execve_off=0xcc770)

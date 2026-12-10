@@ -6,6 +6,7 @@ turns each address quoted in the report into a reproducible artifact instead
 of a hand-copied screenshot.
 """
 import io
+import re
 import sys
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -32,7 +33,7 @@ def checksec(elf):
     buf = io.StringIO()
     with redirect_stdout(buf):
         print(elf.checksec())
-    return buf.getvalue().strip()
+    return re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", buf.getvalue()).strip()
 
 
 def segment_table(elf):
